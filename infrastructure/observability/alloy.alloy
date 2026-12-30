@@ -1,0 +1,46 @@
+discovery.docker "documind" {
+  host = "unix:///var/run/docker.sock"
+  refresh_interval = "5s"
+
+  filter {
+    name = ["documind"]
+  }
+}
+
+loki.source.docker "documind" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.docker.documind.targets
+  labels     = { job = "documind" }
+  forward_to = [loki.process.documind.receiver]
+}
+
+loki.process "documind" {
+  stage.json {
+    expressions = {
+      service  = "service",
+      trace_id = "trace_id",
+      span_id  = "span_id",
+    }
+  }
+
+  stage.labels {
+    values = {
+      service = "service",
+    }
+  }
+
+  stage.structured_metadata {
+    values = {
+      trace_id = "trace_id",
+      span_id  = "span_id",
+    }
+  }
+
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

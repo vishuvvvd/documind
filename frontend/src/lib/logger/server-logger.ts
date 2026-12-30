@@ -10,7 +10,10 @@ import type { ApiLogContext, LogContext } from "@/lib/logger/types";
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{16,128}$/;
 
-function getTraceContext(): Pick<LogContext, "traceId" | "traceFlags"> {
+function getTraceContext(): Pick<
+  LogContext,
+  "traceId" | "spanId" | "traceFlags"
+> {
   const span = trace.getActiveSpan();
   const spanContext = span?.spanContext();
 
@@ -20,6 +23,7 @@ function getTraceContext(): Pick<LogContext, "traceId" | "traceFlags"> {
 
   return {
     traceId: spanContext.traceId,
+    spanId: spanContext.spanId,
     traceFlags: spanContext.traceFlags,
   };
 }

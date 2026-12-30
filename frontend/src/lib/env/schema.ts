@@ -21,6 +21,8 @@ export const environmentInputSchema = z.object({
   APP_ENV: appEnvironmentSchema.optional(),
   NODE_ENV: z.enum(["development", "test", "production"]).optional(),
   LOG_LEVEL: logLevelSchema.optional(),
+  NEXT_PUBLIC_OTEL_ENABLED: z.enum(["true", "false"]).optional(),
+  NEXT_PUBLIC_OTEL_TRACES_SAMPLE_RATE: z.coerce.number().min(0).max(1).optional(),
   OTEL_SERVICE_NAME: z.string().trim().min(1).optional(),
   OTEL_EXPORTER_OTLP_ENDPOINT: z
     .string()
@@ -28,6 +30,8 @@ export const environmentInputSchema = z.object({
     .url("OTEL_EXPORTER_OTLP_ENDPOINT must be a valid URL")
     .optional()
     .or(z.literal("")),
+  OTEL_TRACES_SAMPLE_RATE: z.coerce.number().min(0).max(1).optional(),
+  OTEL_METRICS_EXPORT_INTERVAL_MS: z.coerce.number().int().positive().optional(),
 });
 
 export type EnvironmentInput = {
@@ -36,8 +40,12 @@ export type EnvironmentInput = {
   APP_ENV?: string;
   NODE_ENV?: string;
   LOG_LEVEL?: string;
+  NEXT_PUBLIC_OTEL_ENABLED?: string;
+  NEXT_PUBLIC_OTEL_TRACES_SAMPLE_RATE?: string;
   OTEL_SERVICE_NAME?: string;
   OTEL_EXPORTER_OTLP_ENDPOINT?: string;
+  OTEL_TRACES_SAMPLE_RATE?: string;
+  OTEL_METRICS_EXPORT_INTERVAL_MS?: string;
 };
 
 export type ServerEnvironment = {
@@ -47,11 +55,15 @@ export type ServerEnvironment = {
   LOG_LEVEL: z.infer<typeof logLevelSchema>;
   OTEL_SERVICE_NAME: string;
   OTEL_EXPORTER_OTLP_ENDPOINT: string | undefined;
+  OTEL_TRACES_SAMPLE_RATE: number;
+  OTEL_METRICS_EXPORT_INTERVAL_MS: number;
 };
 
 export type ClientEnvironment = {
   NEXT_PUBLIC_APP_URL: string;
   APP_ENV: z.infer<typeof appEnvironmentSchema>;
+  OTEL_ENABLED: boolean;
+  OTEL_TRACES_SAMPLE_RATE: number;
 };
 
 function getAppEnvironment(input: EnvironmentInput): z.infer<typeof appEnvironmentSchema> {
@@ -118,6 +130,9 @@ export function parseServerEnvironment(input: EnvironmentInput): ServerEnvironme
     OTEL_SERVICE_NAME: parsed.data.OTEL_SERVICE_NAME ?? "documind-web",
     OTEL_EXPORTER_OTLP_ENDPOINT:
       parsed.data.OTEL_EXPORTER_OTLP_ENDPOINT || undefined,
+    OTEL_TRACES_SAMPLE_RATE: parsed.data.OTEL_TRACES_SAMPLE_RATE ?? 1,
+    OTEL_METRICS_EXPORT_INTERVAL_MS:
+      parsed.data.OTEL_METRICS_EXPORT_INTERVAL_MS ?? 15_000,
   });
 }
 
@@ -130,6 +145,12 @@ export function parseClientEnvironment(input: EnvironmentInput): ClientEnvironme
       .url("NEXT_PUBLIC_APP_URL must be a valid URL")
       .optional(),
     APP_ENV: appEnvironmentSchema,
+    NEXT_PUBLIC_OTEL_ENABLED: z.enum(["true", "false"]).optional(),
+    NEXT_PUBLIC_OTEL_TRACES_SAMPLE_RATE: z.coerce
+      .number()
+      .min(0)
+      .max(1)
+      .optional(),
   });
   const parsed = clientInputSchema.safeParse({
     NEXT_PUBLIC_APP_URL: input.NEXT_PUBLIC_APP_URL,
@@ -150,5 +171,8 @@ export function parseClientEnvironment(input: EnvironmentInput): ClientEnvironme
     NEXT_PUBLIC_APP_URL:
       parsed.data.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000",
     APP_ENV,
+    OTEL_ENABLED: parsed.data.NEXT_PUBLIC_OTEL_ENABLED === "true",
+    OTEL_TRACES_SAMPLE_RATE:
+      parsed.data.NEXT_PUBLIC_OTEL_TRACES_SAMPLE_RATE ?? 1,
   });
 }

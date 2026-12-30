@@ -1,10 +1,12 @@
 """Idempotent background document ingestion task."""
 
 import asyncio
+import time
 from secrets import token_hex
 from uuid import UUID
 
 from celery.exceptions import SoftTimeLimitExceeded
+from opentelemetry import metrics
 from redis import Redis
 
 from documind.ai.embeddings.factory import create_embedding_provider
@@ -15,6 +17,18 @@ from documind.infrastructure.database.session import create_database_manager
 from documind.infrastructure.repositories.sqlalchemy import SQLAlchemyDocumentRepository
 from documind.infrastructure.vector_store.qdrant import QdrantVectorStore
 from documind.workers.app import celery_app
+
+_meter = metrics.get_meter("documind-worker")
+_ingestion_jobs = _meter.create_counter(
+    "documind.ingestion.jobs",
+    description="Document ingestion task outcomes",
+    unit="{job}",
+)
+_ingestion_duration = _meter.create_histogram(
+    "documind.ingestion.duration",
+    description="Document ingestion task duration",
+    unit="s",
+)
 
 
 async def record_dead_letter(
@@ -73,6 +87,7 @@ def ingest_document(
         ex=settings.ingestion_job_timeout_seconds,
     )
     if not lock:
+        _ingestion_jobs.add(1, {"status": "already_processing"})
         return {"status": "already_processing", "document_id": document_id}
 
     async def run() -> dict[str, str]:
@@ -132,8 +147,12 @@ def ingest_document(
             await vectors.close()
             await manager.dispose()
 
+    started_at = time.perf_counter()
+    status = "failed"
     try:
-        return asyncio.run(run())
+        result = asyncio.run(run())
+        status = result["status"]
+        return result
     except Exception as exc:
         request = getattr(self, "request", None)
         if request is not None and request.retries >= settings.ingestion_job_max_retries:
@@ -141,6 +160,8 @@ def ingest_document(
             raise exc
         raise self.retry(exc=exc) from exc
     finally:
+        _ingestion_jobs.add(1, {"status": status})
+        _ingestion_duration.record(time.perf_counter() - started_at)
         redis.eval(
             "if redis.call('get', KEYS[1]) == ARGV[1] "
             "then return redis.call('del', KEYS[1]) "

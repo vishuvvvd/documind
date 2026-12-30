@@ -8,4 +8,7 @@ export const clientEnv = parseClientEnvironment({
       : process.env.NODE_ENV === "test"
         ? "test"
         : "development",
+  NEXT_PUBLIC_OTEL_ENABLED: process.env.NEXT_PUBLIC_OTEL_ENABLED,
+  NEXT_PUBLIC_OTEL_TRACES_SAMPLE_RATE:
+    process.env.NEXT_PUBLIC_OTEL_TRACES_SAMPLE_RATE,
 });

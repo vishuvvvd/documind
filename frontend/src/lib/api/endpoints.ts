@@ -234,6 +234,44 @@ export const apiEndpoints = {
   },
 } as const;
 
+type ApprovedEndpoint = {
+  method: HttpMethod;
+  path: string;
+};
+
+function collectEndpoints(value: unknown): ApprovedEndpoint[] {
+  if (!value || typeof value !== "object") {
+    return [];
+  }
+
+  if (
+    "path" in value &&
+    typeof value.path === "string" &&
+    "method" in value &&
+    typeof value.method === "string"
+  ) {
+    switch (value.method) {
+      case "GET":
+      case "POST":
+      case "PUT":
+      case "PATCH":
+      case "DELETE":
+        return [{ method: value.method, path: value.path }];
+      default:
+        return [];
+    }
+  }
+
+  return Object.values(value).flatMap((nested) => collectEndpoints(nested));
+}
+
+function matchesEndpointPath(template: string, pathname: string): boolean {
+  const pattern = new RegExp(
+    `^${template.replace(/\{[^}]+\}/g, "[^/]+")}$`,
+  );
+  return pattern.test(pathname);
+}
+
 export function buildApiPath(
   template: string,
   params: Readonly<Record<string, string>>,
@@ -271,63 +309,22 @@ export function buildApiQuery(
 }
 
 export function isApprovedApiPath(pathname: string): boolean {
-  const collectPaths = (value: unknown): string[] => {
-    if (!value || typeof value !== "object") {
-      return [];
-    }
+  return getApprovedApiRoute(pathname) !== null;
+}
 
-    if ("path" in value && typeof value.path === "string") {
-      return [value.path];
-    }
-
-    return Object.values(value).flatMap((nested) => collectPaths(nested));
-  };
-
-  return collectPaths(apiEndpoints).some((template) => {
-    const pattern = new RegExp(`^${template.replace(/\{[^}]+\}/g, "[^/]+")}$`);
-    return pattern.test(pathname);
-  });
+export function getApprovedApiRoute(pathname: string): string | null {
+  return (
+    collectEndpoints(apiEndpoints).find((endpoint) =>
+      matchesEndpointPath(endpoint.path, pathname),
+    )?.path ?? null
+  );
 }
 
 export function isApprovedApiMethod(
   pathname: string,
   method: HttpMethod,
 ): boolean {
-  const collectEndpoints = (value: unknown): ApiEndpoint[] => {
-    if (!value || typeof value !== "object") {
-      return [];
-    }
-
-    if (
-      "path" in value &&
-      typeof value.path === "string" &&
-      "method" in value &&
-      typeof value.method === "string"
-    ) {
-      switch (value.method) {
-        case "GET":
-        case "POST":
-        case "PUT":
-        case "PATCH":
-        case "DELETE":
-          return [{ method: value.method, path: value.path }];
-        default:
-          return [];
-      }
-    }
-
-    return Object.values(value).flatMap((nested) =>
-      collectEndpoints(nested),
-    );
-  };
-
   return collectEndpoints(apiEndpoints).some((endpoint) => {
-    if (endpoint.method !== method) {
-      return false;
-    }
-    const pattern = new RegExp(
-      `^${endpoint.path.replace(/\{[^}]+\}/g, "[^/]+")}$`,
-    );
-    return pattern.test(pathname);
+    return endpoint.method === method && matchesEndpointPath(endpoint.path, pathname);
   });
 }

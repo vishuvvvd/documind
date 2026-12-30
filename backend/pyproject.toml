@@ -37,6 +37,9 @@ dependencies = [
   "prometheus-client>=0.23",
   "langfuse>=3.0",
   "slowapi>=0.1.9",
+  "opentelemetry-instrumentation-sqlalchemy>=0.67b0",
+  "opentelemetry-instrumentation-httpx>=0.67b0",
+  "opentelemetry-instrumentation-celery>=0.67b0",
 ]
 
 [dependency-groups]

@@ -1,6 +1,14 @@
 import "server-only";
 
 import { io } from "next/cache";
+import {
+  context,
+  metrics,
+  propagation,
+  SpanKind,
+  SpanStatusCode,
+  trace,
+} from "@opentelemetry/api";
 
 import { serverEnv } from "@/lib/env/server";
 import { getOrCreateRequestId } from "@/lib/logger/server-logger";
@@ -53,6 +61,23 @@ async function parseResponse(response: Response): Promise<unknown> {
   }
 
   return response.text();
+}
+
+const serverApiMeter = metrics.getMeter("documind-web");
+const serverApiRequests = serverApiMeter.createCounter("documind.api.server.requests", {
+  description: "Server-side API requests by approved route and outcome",
+  unit: "{request}",
+});
+const serverApiDuration = serverApiMeter.createHistogram(
+  "documind.api.server.duration",
+  {
+    description: "Server-side API request duration",
+    unit: "ms",
+  },
+);
+
+function setTraceHeader(carrier: Headers, key: string, value: string): void {
+  carrier.set(key, value);
 }
 
 export async function serverApiFetch<
@@ -118,23 +143,62 @@ export async function serverApiFetch<
     body = JSON.stringify(options.body);
   }
 
+  const span = trace.getTracer("documind-web").startSpan(
+    `${endpoint.method} ${endpoint.path}`,
+    {
+      kind: SpanKind.CLIENT,
+      attributes: {
+        "http.request.method": endpoint.method,
+        "http.route": endpoint.path,
+      },
+    },
+  );
+  const spanContext = trace.setSpan(context.active(), span);
+  propagation.inject(spanContext, headers, { set: setTraceHeader });
+  const startedAt = globalThis.performance.now();
+  let outcome = "success";
+
   try {
-    const response = await fetch(url, {
-      method: endpoint.method,
-      headers,
-      body: endpoint.method === "GET" ? undefined : body,
-      redirect: "error",
-      signal: controller.signal,
-    });
+    const response = await context.with(spanContext, () =>
+      fetch(url, {
+        method: endpoint.method,
+        headers,
+        body: endpoint.method === "GET" ? undefined : body,
+        redirect: "error",
+        signal: controller.signal,
+      }),
+    );
+    span.setAttribute("http.response.status_code", response.status);
+    if (response.status >= 500) {
+      outcome = "http_error";
+      span.setStatus({ code: SpanStatusCode.ERROR });
+    }
 
     return { response, requestId };
   } catch (error) {
+    outcome = timedOut ? "timeout" : "network_error";
+    span.setAttribute(
+      "error.type",
+      error instanceof Error ? error.name : typeof error,
+    );
+    span.setStatus({ code: SpanStatusCode.ERROR });
     if (timedOut) {
       throw new ApiTimeoutError(timeoutMs);
     }
     throw new ApiNetworkError(error);
   } finally {
     globalThis.clearTimeout(timeout);
+    serverApiRequests.add(1, {
+      method: endpoint.method,
+      route: endpoint.path,
+      outcome,
+    });
+    serverApiDuration.record(globalThis.performance.now() - startedAt, {
+      method: endpoint.method,
+      route: endpoint.path,
+      outcome,
+    });
+    span.end();
   }
 }
 

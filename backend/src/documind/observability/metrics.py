@@ -1,16 +1,20 @@
 """Prometheus application metrics."""
 
-from prometheus_client import Counter, Histogram
+from prometheus_client import Counter, Gauge, Histogram
 
 HTTP_REQUESTS = Counter(
     "documind_http_requests_total",
     "HTTP requests",
-    ["method", "path", "status"],
+    ["method", "route", "status"],
 )
 HTTP_REQUEST_DURATION = Histogram(
     "documind_http_request_duration_seconds",
     "HTTP request duration",
-    ["method", "path"],
+    ["method", "route", "status"],
+)
+HTTP_ACTIVE_REQUESTS = Gauge(
+    "documind_http_active_requests",
+    "Number of HTTP requests currently being processed",
 )
 INGESTION_JOBS = Counter(
     "documind_ingestion_jobs_total",

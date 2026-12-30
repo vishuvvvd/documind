@@ -1,23 +1,64 @@
 let otelStarted = false;
 
 export async function register(): Promise<void> {
-  if (otelStarted || !process.env.OTEL_EXPORTER_OTLP_ENDPOINT) {
+  if (
+    otelStarted ||
+    process.env.NEXT_RUNTIME !== "nodejs" ||
+    !process.env.OTEL_EXPORTER_OTLP_ENDPOINT
+  ) {
     return;
   }
 
-  const [{ NodeSDK }, { OTLPTraceExporter }] = await Promise.all([
+  const [
+    { serverEnv },
+    { NodeSDK },
+    { OTLPMetricExporter },
+    { OTLPTraceExporter },
+    { resourceFromAttributes },
+    { PeriodicExportingMetricReader },
+    { ParentBasedSampler, TraceIdRatioBasedSampler },
+  ] = await Promise.all([
+    import("@/lib/env/server"),
     import("@opentelemetry/sdk-node"),
+    import("@opentelemetry/exporter-metrics-otlp-http"),
     import("@opentelemetry/exporter-trace-otlp-http"),
+    import("@opentelemetry/resources"),
+    import("@opentelemetry/sdk-metrics"),
+    import("@opentelemetry/sdk-trace"),
   ]);
-
+  const endpoint = serverEnv.OTEL_EXPORTER_OTLP_ENDPOINT;
+  if (!endpoint) {
+    return;
+  }
+  const baseUrl = endpoint.replace(/\/+$/, "");
   const sdk = new NodeSDK({
-    serviceName: process.env.OTEL_SERVICE_NAME || "documind-web",
-    traceExporter: new OTLPTraceExporter({
-      url: process.env.OTEL_EXPORTER_OTLP_ENDPOINT,
+    serviceName: serverEnv.OTEL_SERVICE_NAME,
+    resource: resourceFromAttributes({
+      "service.name": serverEnv.OTEL_SERVICE_NAME,
+      "deployment.environment.name": serverEnv.APP_ENV,
     }),
+    sampler: new ParentBasedSampler({
+      root: new TraceIdRatioBasedSampler(serverEnv.OTEL_TRACES_SAMPLE_RATE),
+    }),
+    traceExporter: new OTLPTraceExporter({
+      url: `${baseUrl}/v1/traces`,
+    }),
+    metricReaders: [
+      new PeriodicExportingMetricReader({
+        exporter: new OTLPMetricExporter({
+          url: `${baseUrl}/v1/metrics`,
+        }),
+        exportIntervalMillis: serverEnv.OTEL_METRICS_EXPORT_INTERVAL_MS,
+      }),
+    ],
+    instrumentations: [],
   });
 
   sdk.start();
+  const { registerNodeSdkShutdown } = await import(
+    "@/lib/observability/node-shutdown"
+  );
+  registerNodeSdkShutdown(sdk);
   otelStarted = true;
 }
 

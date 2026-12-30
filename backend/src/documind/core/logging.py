@@ -6,6 +6,8 @@ from collections.abc import MutableMapping
 from typing import Any
 
 import structlog
+from opentelemetry import trace
+from opentelemetry.trace import TraceFlags
 
 from documind.core.config import Environment, Settings
 
@@ -34,16 +36,35 @@ def redact_sensitive_data(
     return event_dict
 
 
+def add_trace_context(
+    _logger: object,
+    _method_name: str,
+    event_dict: MutableMapping[str, Any],
+) -> MutableMapping[str, Any]:
+    """Attach the active OpenTelemetry trace and span IDs to each log event."""
+    span_context = trace.get_current_span().get_span_context()
+    if span_context.is_valid:
+        event_dict["trace_id"] = f"{span_context.trace_id:032x}"
+        event_dict["span_id"] = f"{span_context.span_id:016x}"
+        event_dict["trace_sampled"] = bool(span_context.trace_flags & TraceFlags.SAMPLED)
+    return event_dict
+
+
 def configure_logging(settings: Settings) -> None:
     """Configure structured logging for the configured environment."""
 
+    level = logging.getLevelName(settings.log_level.upper())
+    if not isinstance(level, int):
+        raise ValueError(f"Invalid LOG_LEVEL: {settings.log_level}")
+
     processors: list[structlog.typing.Processor] = [
         structlog.contextvars.merge_contextvars,
+        add_trace_context,
         structlog.processors.add_log_level,
         structlog.processors.TimeStamper(fmt="iso"),
         redact_sensitive_data,
     ]
-    if settings.app_env == Environment.PRODUCTION:
+    if settings.app_env == Environment.PRODUCTION or settings.log_format == "json":
         processors.append(structlog.processors.JSONRenderer())
     else:
         processors.append(structlog.dev.ConsoleRenderer(colors=sys.stderr.isatty()))
@@ -51,11 +72,11 @@ def configure_logging(settings: Settings) -> None:
     logging.basicConfig(
         format="%(message)s",
         stream=sys.stderr,
-        level=logging.INFO,
+        level=level,
         force=True,
     )
     structlog.configure(
         processors=processors,
-        wrapper_class=structlog.make_filtering_bound_logger(logging.INFO),
+        wrapper_class=structlog.make_filtering_bound_logger(level),
         cache_logger_on_first_use=True,
     )

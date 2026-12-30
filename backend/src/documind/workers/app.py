@@ -3,8 +3,12 @@
 from celery import Celery
 
 from documind.core.config import get_settings
+from documind.core.logging import configure_logging
+from documind.observability.tracing import configure_tracing
 
 settings = get_settings()
+configure_logging(settings)
+configure_tracing(settings)
 celery_app = Celery(
     "documind",
     broker=settings.celery_broker_url,

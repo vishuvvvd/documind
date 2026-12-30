@@ -3,12 +3,10 @@
 from documind.ai.embeddings.base import (
     EmbeddingMetadata,
     EmbeddingProvider,
+    EmbeddingProviderError,
     EmbeddingResult,
 )
-from documind.ai.embeddings.openai import (
-    EmbeddingProviderError,
-    OpenAIEmbeddingProvider,
-)
+from documind.ai.embeddings.openai import OpenAIEmbeddingProvider
 
 __all__ = [
     "EmbeddingMetadata",

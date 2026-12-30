@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from documind.ai.embeddings.base import (
     EmbeddingMetadata,
+    EmbeddingProviderError,
     EmbeddingResult,
 )
 from documind.ai.llms.base import (
@@ -371,6 +372,67 @@ async def test_rag_answers_without_retrieval_without_calling_llm() -> None:
     assert response.citations == ()
     assert "do not provide enough" in response.answer
     llm.generate.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_rag_stream_converts_embedding_rejection_to_error_event() -> None:
+    session = AsyncMock()
+    workspace_id = uuid4()
+    conversation_id = uuid4()
+    actor_id = uuid4()
+    conversation = Conversation(
+        id=conversation_id,
+        workspace_id=workspace_id,
+        created_by_id=actor_id,
+        title="Embedding failure",
+        status="active",
+    )
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = conversation
+    session.execute.return_value = result
+    embedding = AsyncMock()
+    embedding.metadata = EmbeddingMetadata(
+        provider="openai",
+        model="text-embedding-3-small",
+        dimensions=1536,
+    )
+    embedding.embed.side_effect = EmbeddingProviderError(
+        "Embedding provider rejected the request",
+        status_code=401,
+    )
+    vectors = AsyncMock()
+    llm = AsyncMock()
+    pipeline = RAGPipeline(
+        session,
+        embedding_provider=embedding,
+        vector_store=vectors,
+        llm_provider=llm,
+    )
+
+    async def allow_access(*args, **kwargs) -> None:
+        return None
+
+    pipeline._validate_workspace_access = allow_access
+
+    events = [
+        event
+        async for event in pipeline.stream_answer(
+            workspace_id=workspace_id,
+            conversation_id=conversation_id,
+            actor_id=actor_id,
+            question="Why did the request fail?",
+        )
+    ]
+
+    assert [(event.kind, event.text) for event in events] == [
+        (
+            "error",
+            "Document search is unavailable. Check the embedding provider "
+            "configuration and try again.",
+        )
+    ]
+    vectors.search.assert_not_awaited()
+    llm.stream.assert_not_called()
 
 
 def test_chat_stream_endpoint_uses_stable_sse_format(monkeypatch) -> None:

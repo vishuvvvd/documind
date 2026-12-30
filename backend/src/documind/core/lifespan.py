@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from documind.infrastructure.database.session import create_database_manager
+from documind.observability.tracing import shutdown_tracing
 
 
 @asynccontextmanager
@@ -30,4 +31,5 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     finally:
         if database is not None:
             await database.dispose()
+        shutdown_tracing()
         app.state.started = False

@@ -10,6 +10,7 @@ import {
   buildApiQuery,
   type ApiEndpoint,
 } from "@/lib/api/endpoints";
+import { withApiRequestTelemetry } from "@/lib/observability/api";
 
 type QueryValue =
   | string
@@ -102,19 +103,28 @@ function refreshSessionOnce(origin: string): Promise<boolean> {
   const request = (async () => {
     let response: Response;
     try {
-      response = await fetch(
-        new URL(
-          apiEndpoints.auth.refresh.path.replace(
-            /^\/api\/v1/,
-            "/api/backend/v1",
-          ),
-          origin,
-        ),
-        {
-          method: "POST",
-          headers,
-          credentials: "include",
-          signal: controller.signal,
+      response = await withApiRequestTelemetry(
+        "POST",
+        apiEndpoints.auth.refresh.path,
+        headers,
+        async (telemetry) => {
+          const refreshResponse = await fetch(
+            new URL(
+              apiEndpoints.auth.refresh.path.replace(
+                /^\/api\/v1/,
+                "/api/backend/v1",
+              ),
+              origin,
+            ),
+            {
+              method: "POST",
+              headers,
+              credentials: "include",
+              signal: controller.signal,
+            },
+          );
+          telemetry.setResponseStatus(refreshResponse.status);
+          return refreshResponse;
         },
       );
     } catch (error) {
@@ -275,26 +285,38 @@ export async function browserApiRequest<
   const url = new URL(`${bffPath}${query}`, origin);
 
   try {
-    const response = await fetchWithSessionRecovery(
-      url,
-      {
-        method: endpoint.method,
-        headers,
-        body: endpoint.method === "GET" ? undefined : body,
-        credentials: "include",
-        signal: forwardController.signal,
-      },
+    return await withApiRequestTelemetry(
+      endpoint.method,
       endpoint.path,
+      headers,
+      async (telemetry) => {
+        const response = await fetchWithSessionRecovery(
+          url,
+          {
+            method: endpoint.method,
+            headers,
+            body: endpoint.method === "GET" ? undefined : body,
+            credentials: "include",
+            signal: forwardController.signal,
+          },
+          endpoint.path,
+        );
+        telemetry.setResponseStatus(response.status);
+        const payload = await parseResponse(response);
+        const responseRequestId =
+          response.headers.get("X-Request-ID") ?? requestId;
+
+        if (!response.ok) {
+          throw parseApiErrorPayload(
+            payload,
+            response.status,
+            responseRequestId,
+          );
+        }
+
+        return payload as TResponse;
+      },
     );
-    const payload = await parseResponse(response);
-    const responseRequestId =
-      response.headers.get("X-Request-ID") ?? requestId;
-
-    if (!response.ok) {
-      throw parseApiErrorPayload(payload, response.status, responseRequestId);
-    }
-
-    return payload as TResponse;
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {
       if (timeoutController.signal.aborted) {
@@ -379,28 +401,36 @@ export async function browserApiStream<
         ? clientEnv.NEXT_PUBLIC_APP_URL
         : window.location.origin;
     const bffPath = path.replace(/^\/api\/v1/, "/api/backend/v1");
-    const response = await fetchWithSessionRecovery(
-      new URL(`${bffPath}${query}`, origin),
-      {
-        method: endpoint.method,
-        headers,
-        body: endpoint.method === "GET" ? undefined : body,
-        credentials: "include",
-        signal: forwardController.signal,
-      },
+    return await withApiRequestTelemetry(
+      endpoint.method,
       endpoint.path,
+      headers,
+      async (telemetry) => {
+        const response = await fetchWithSessionRecovery(
+          new URL(`${bffPath}${query}`, origin),
+          {
+            method: endpoint.method,
+            headers,
+            body: endpoint.method === "GET" ? undefined : body,
+            credentials: "include",
+            signal: forwardController.signal,
+          },
+          endpoint.path,
+        );
+        telemetry.setResponseStatus(response.status);
+
+        if (!response.ok) {
+          const payload = await parseResponse(response);
+          throw parseApiErrorPayload(
+            payload,
+            response.status,
+            response.headers.get("X-Request-ID") ?? requestId,
+          );
+        }
+
+        return response;
+      },
     );
-
-    if (!response.ok) {
-      const payload = await parseResponse(response);
-      throw parseApiErrorPayload(
-        payload,
-        response.status,
-        response.headers.get("X-Request-ID") ?? requestId,
-      );
-    }
-
-    return response;
   } catch (error) {
     if (
       timeoutMs !== undefined &&
@@ -440,7 +470,12 @@ export async function browserApiUpload<TResponse>(
       ? clientEnv.NEXT_PUBLIC_APP_URL
       : window.location.origin;
 
-  return new Promise<TResponse>((resolve, reject) => {
+  const telemetryHeaders = new Headers();
+  return withApiRequestTelemetry(
+    "POST",
+    apiEndpoints.documents.upload.path,
+    telemetryHeaders,
+    (telemetry) => new Promise<TResponse>((resolve, reject) => {
     let xhr: XMLHttpRequest | null = null;
     let settled = false;
     let timedOut = false;
@@ -520,6 +555,7 @@ export async function browserApiUpload<TResponse>(
                 send(true);
                 return;
               }
+              telemetry.setResponseStatus(currentXhr.status);
               settleError(
                 parseApiErrorPayload(
                   payload,
@@ -533,10 +569,12 @@ export async function browserApiUpload<TResponse>(
         }
 
         if (currentXhr.status >= 200 && currentXhr.status < 300) {
+          telemetry.setResponseStatus(currentXhr.status);
           settleSuccess(payload as TResponse);
           return;
         }
 
+        telemetry.setResponseStatus(currentXhr.status);
         settleError(
           parseApiErrorPayload(
             payload,
@@ -558,10 +596,9 @@ export async function browserApiUpload<TResponse>(
         }
       };
 
-      const headers = new Headers({
-        Accept: "application/json",
-        "X-Request-ID": requestId,
-      });
+      const headers = new Headers(telemetryHeaders);
+      headers.set("Accept", "application/json");
+      headers.set("X-Request-ID", requestId);
       const csrfToken = readCsrfToken();
       if (csrfToken) {
         headers.set("X-CSRF-Token", csrfToken);
@@ -585,5 +622,6 @@ export async function browserApiUpload<TResponse>(
     };
 
     send(false);
-  });
+  }),
+  );
 }

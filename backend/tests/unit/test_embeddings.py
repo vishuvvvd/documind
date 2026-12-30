@@ -106,3 +106,20 @@ async def test_empty_embedding_batch_does_not_call_provider() -> None:
         result = await provider.embed([])
 
     assert result.vectors == ()
+
+
+@pytest.mark.asyncio
+async def test_openai_embedding_rejection_includes_status_without_response_body() -> None:
+    transport = mock_transport([401], dimensions=3)
+    async with httpx.AsyncClient(transport=transport) as client:
+        provider = OpenAIEmbeddingProvider(
+            api_key="test-api-key",
+            dimensions=3,
+            max_retries=0,
+            client=client,
+        )
+        with pytest.raises(EmbeddingProviderError) as error:
+            await provider.embed(["question"])
+
+    assert error.value.status_code == 401
+    assert str(error.value) == "Embedding provider rejected the request"

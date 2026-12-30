@@ -1,7 +1,16 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
+import {
+  context as otelContext,
+  propagation,
+  ROOT_CONTEXT,
+  SpanKind,
+  SpanStatusCode,
+  trace,
+} from "@opentelemetry/api";
 
 import {
+  getApprovedApiRoute,
   isApprovedApiMethod,
   isApprovedApiPath,
   type HttpMethod,
@@ -72,7 +81,7 @@ function copyRelevantResponseHeaders(upstream: Response, requestId: string): Hea
   return headers;
 }
 
-async function proxy(request: NextRequest, context: RouteContext) {
+async function proxyRequest(request: NextRequest, context: RouteContext) {
   const startedAt = globalThis.performance.now();
   const { path } = await context.params;
 
@@ -190,6 +199,56 @@ async function proxy(request: NextRequest, context: RouteContext) {
       { status: 502, headers: { "X-Request-ID": resolvedRequestId } },
     );
   }
+}
+
+async function proxy(request: NextRequest, routeContext: RouteContext) {
+  const { path } = await routeContext.params;
+  const backendPath =
+    path[0] === "v1" ? `/api/v1/${path.slice(1).join("/")}` : "";
+  const endpointRoute = getApprovedApiRoute(backendPath);
+  const route = endpointRoute
+    ? endpointRoute.replace("/api/v1", "/api/backend/v1")
+    : "/api/backend/*";
+  const carrier: Record<string, string> = {};
+  for (const name of ["traceparent", "tracestate"]) {
+    const value = request.headers.get(name);
+    if (value) {
+      carrier[name] = value;
+    }
+  }
+  const parentContext = propagation.extract(ROOT_CONTEXT, carrier);
+
+  return otelContext.with(parentContext, () =>
+    trace.getTracer("documind-web").startActiveSpan(
+      `${request.method} ${route}`,
+      {
+        kind: SpanKind.SERVER,
+        attributes: {
+          "http.request.method": request.method,
+          "http.route": route,
+        },
+      },
+      async (span) => {
+        try {
+          const response = await proxyRequest(request, routeContext);
+          span.setAttribute("http.response.status_code", response.status);
+          if (response.status >= 500) {
+            span.setStatus({ code: SpanStatusCode.ERROR });
+          }
+          return response;
+        } catch (error) {
+          span.setAttribute(
+            "error.type",
+            error instanceof Error ? error.name : typeof error,
+          );
+          span.setStatus({ code: SpanStatusCode.ERROR });
+          throw error;
+        } finally {
+          span.end();
+        }
+      },
+    ),
+  );
 }
 
 export async function GET(request: NextRequest, context: RouteContext) {

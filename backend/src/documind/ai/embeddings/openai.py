@@ -7,12 +7,9 @@ import httpx
 
 from documind.ai.embeddings.base import (
     EmbeddingMetadata,
+    EmbeddingProviderError,
     EmbeddingResult,
 )
-
-
-class EmbeddingProviderError(Exception):
-    """Safe provider error that never includes request content or credentials."""
 
 
 class OpenAIEmbeddingProvider:
@@ -111,11 +108,13 @@ class OpenAIEmbeddingProvider:
                 if response.status_code == 429 or 500 <= response.status_code < 600:
                     if attempt >= self._max_retries:
                         raise EmbeddingProviderError(
-                            "Embedding provider was unavailable after retries"
+                            "Embedding provider was unavailable after retries",
+                            status_code=response.status_code,
                         )
                 elif response.status_code >= 400:
                     raise EmbeddingProviderError(
-                        "Embedding provider rejected the request"
+                        "Embedding provider rejected the request",
+                        status_code=response.status_code,
                     )
                 else:
                     try:

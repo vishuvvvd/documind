@@ -29,6 +29,7 @@ from documind.core.exceptions import DocuMindError
 from documind.core.lifespan import lifespan
 from documind.core.logging import configure_logging
 from documind.observability.metrics import (
+    HTTP_ACTIVE_REQUESTS,
     HTTP_REQUEST_DURATION,
     HTTP_REQUESTS,
 )
@@ -56,34 +57,51 @@ def create_app(config: Settings | None = None) -> FastAPI:
         openapi_tags=OPENAPI_TAGS,
         lifespan=lifespan,
     )
+
     @application.middleware("http")
     async def record_http_metrics(
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
         start = time.perf_counter()
-        response = await call_next(request)
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("X-Frame-Options", "DENY")
-        response.headers.setdefault("Referrer-Policy", "no-referrer")
-        duration = time.perf_counter() - start
-        path = request.url.path
-        HTTP_REQUESTS.labels(
-            request.method,
-            path,
-            str(response.status_code),
-        ).inc()
-        HTTP_REQUEST_DURATION.labels(request.method, path).observe(duration)
-        return response
+        HTTP_ACTIVE_REQUESTS.inc()
+        status_code = 500
+        try:
+            response = await call_next(request)
+            status_code = response.status_code
+            response.headers.setdefault("X-Content-Type-Options", "nosniff")
+            response.headers.setdefault("X-Frame-Options", "DENY")
+            response.headers.setdefault("Referrer-Policy", "no-referrer")
+            return response
+        finally:
+            duration = time.perf_counter() - start
+            route = getattr(request.scope.get("route"), "path", "/unmatched")
+            if route != "/metrics":
+                HTTP_REQUESTS.labels(
+                    request.method,
+                    route,
+                    str(status_code),
+                ).inc()
+                HTTP_REQUEST_DURATION.labels(
+                    request.method,
+                    route,
+                    str(status_code),
+                ).observe(duration)
+            HTTP_ACTIVE_REQUESTS.dec()
+
     application.state.limiter = limiter
     application.add_middleware(SlowAPIMiddleware)
     application.add_exception_handler(
         RateLimitExceeded,
         _rate_limit_exceeded_handler,  # type: ignore[arg-type]
     )
-    FastAPIInstrumentor.instrument_app(application)
+    FastAPIInstrumentor.instrument_app(
+        application,
+        tracer_provider=configure_tracing(settings),
+    )
 
     if settings.metrics_enabled:
+
         @application.get("/metrics", include_in_schema=False)
         async def metrics() -> Response:
             return Response(
@@ -101,7 +119,10 @@ def create_app(config: Settings | None = None) -> FastAPI:
             "Content-Type",
             "X-CSRF-Token",
             "X-Request-ID",
+            "traceparent",
+            "tracestate",
         ],
+        expose_headers=["X-Request-ID"],
     )
     application.add_middleware(CSRFMiddleware, allowed_origins=settings.cors_origins)
     application.add_middleware(RequestIDMiddleware)

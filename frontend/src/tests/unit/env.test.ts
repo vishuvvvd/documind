@@ -63,6 +63,25 @@ describe("environment configuration", () => {
     expect(client).toEqual({
       NEXT_PUBLIC_APP_URL: "http://localhost:3000",
       APP_ENV: "development",
+      OTEL_ENABLED: false,
+      OTEL_TRACES_SAMPLE_RATE: 1,
     });
+  });
+
+  it("validates telemetry sampling and metric export settings", () => {
+    const env = parseServerEnvironment({
+      NODE_ENV: "development",
+      OTEL_TRACES_SAMPLE_RATE: "0.25",
+      OTEL_METRICS_EXPORT_INTERVAL_MS: "5000",
+    });
+
+    expect(env.OTEL_TRACES_SAMPLE_RATE).toBe(0.25);
+    expect(env.OTEL_METRICS_EXPORT_INTERVAL_MS).toBe(5000);
+    expect(() =>
+      parseServerEnvironment({
+        NODE_ENV: "development",
+        OTEL_TRACES_SAMPLE_RATE: "1.5",
+      }),
+    ).toThrow("Invalid server environment configuration");
   });
 });

@@ -17,10 +17,12 @@ COPY alembic ./alembic
 
 RUN uv sync --locked --no-dev --no-editable
 
+ENV UV_CACHE_DIR=/tmp/uv-cache
+
 USER documind
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD uv run python -c "import httpx; r=httpx.get('http://127.0.0.1:8000/api/v1/ready', timeout=3); raise SystemExit(0 if r.status_code==200 else 1)"
+    CMD ["/app/.venv/bin/python", "-c", "import httpx; r=httpx.get('http://127.0.0.1:8000/api/v1/ready', timeout=3); raise SystemExit(0 if r.status_code==200 else 1)"]
 
-CMD ["uv", "run", "uvicorn", "documind.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+CMD ["uv", "run", "--no-sync", "uvicorn", "documind.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]

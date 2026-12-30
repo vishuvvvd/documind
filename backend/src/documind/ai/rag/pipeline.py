@@ -8,7 +8,7 @@ import structlog
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from documind.ai.embeddings.base import EmbeddingProvider
+from documind.ai.embeddings.base import EmbeddingProvider, EmbeddingProviderError
 from documind.ai.llms.base import LLMMessage, LLMProvider, TokenUsage
 from documind.core.exceptions import ForbiddenError, NotFoundError
 from documind.infrastructure.database.models.conversation import Conversation
@@ -280,7 +280,22 @@ class RAGPipeline:
         if conversation.status != "active":
             raise ForbiddenError("Conversation is not active")
 
-        embedding = await self._embedding.embed((question,))
+        try:
+            embedding = await self._embedding.embed((question,))
+        except EmbeddingProviderError as exc:
+            self._logger.error(
+                "rag_embedding_failed",
+                provider=self._embedding.metadata.provider,
+                status_code=exc.status_code,
+            )
+            yield RAGStreamEvent(
+                kind="error",
+                text=(
+                    "Document search is unavailable. Check the embedding "
+                    "provider configuration and try again."
+                ),
+            )
+            return
         if len(embedding.vectors) != 1:
             raise RuntimeError("Embedding provider returned an unexpected result")
         retrieved = await self._vectors.search(

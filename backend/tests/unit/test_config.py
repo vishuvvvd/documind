@@ -75,6 +75,24 @@ def test_secret_masking() -> None:
     assert "super-secret" not in repr(settings)
 
 
+def test_telemetry_sampling_and_export_interval_validation() -> None:
+    settings = Settings(
+        otel_traces_sample_rate=0.25,
+        otel_metrics_export_interval_ms=5_000,
+        _env_file=None,
+    )
+
+    assert settings.otel_traces_sample_rate == 0.25
+    assert settings.otel_metrics_export_interval_ms == 5_000
+
+    try:
+        Settings(otel_traces_sample_rate=1.5, _env_file=None)
+    except ValidationError:
+        pass
+    else:
+        raise AssertionError("Out-of-range trace sampling rate accepted")
+
+
 def test_separate_test_configuration() -> None:
     settings = get_test_settings()
 

@@ -1,4 +1,5 @@
 from fastapi.testclient import TestClient
+from prometheus_client import generate_latest
 
 from documind.core.exceptions import ForbiddenError
 from documind.main import app, create_app
@@ -26,6 +27,22 @@ def test_request_id_header() -> None:
 
     assert response.status_code == 200
     assert response.headers["X-Request-ID"] == "test-request-123"
+
+
+def test_http_metrics_use_route_templates_not_resource_ids() -> None:
+    test_app = create_app()
+
+    @test_app.get("/metrics-test/{resource_id}")
+    async def metrics_test(resource_id: str) -> dict[str, str]:
+        return {"status": "ok"}
+
+    client = TestClient(test_app)
+    client.get("/metrics-test/12345678-1234-1234-1234-123456789abc")
+
+    metrics = generate_latest().decode()
+
+    assert 'route="/metrics-test/{resource_id}"' in metrics
+    assert "12345678-1234-1234-1234-123456789abc" not in metrics
 
 
 def test_application_error_response() -> None:

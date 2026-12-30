@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     app_env: Environment = Environment.DEVELOPMENT
     debug: bool = False
     log_level: str = "INFO"
+    log_format: Literal["console", "json"] = "console"
     api_v1_prefix: str = "/api/v1"
 
     database_url: str = "postgresql+asyncpg://documind:documind@localhost:5432/documind"
@@ -74,6 +75,8 @@ class Settings(BaseSettings):
     rag_retrieval_limit: int = 6
     otel_service_name: str = "documind-backend"
     otel_exporter_otlp_endpoint: str | None = None
+    otel_traces_sample_rate: float = Field(default=1.0, ge=0.0, le=1.0)
+    otel_metrics_export_interval_ms: int = Field(default=15000, gt=0)
     langfuse_public_key: SecretStr = SecretStr("")
     langfuse_secret_key: SecretStr = SecretStr("")
     langfuse_base_url: str = "https://cloud.langfuse.com"
@@ -124,10 +127,15 @@ class Settings(BaseSettings):
         )
         env_file: str | None
         if supplied_env_file is unset:
-            env_file = ".env" if environment in {
-                Environment.DEVELOPMENT.value,
-                Environment.TESTING.value,
-            } else None
+            env_file = (
+                ".env"
+                if environment
+                in {
+                    Environment.DEVELOPMENT.value,
+                    Environment.TESTING.value,
+                }
+                else None
+            )
         elif supplied_env_file is not None:
             env_file = str(supplied_env_file)
         else:
@@ -191,10 +199,7 @@ class Settings(BaseSettings):
             missing.append("REDIS_URL")
         if not self.qdrant_url or "localhost" in self.qdrant_url:
             missing.append("QDRANT_URL")
-        if (
-            self.jwt_signing_key.get_secret_value()
-            == "development-only-change-me"
-        ):
+        if self.jwt_signing_key.get_secret_value() == "development-only-change-me":
             missing.append("JWT_SIGNING_KEY")
         elif len(self.jwt_signing_key.get_secret_value()) < 32:
             missing.append("JWT_SIGNING_KEY (minimum 32 characters)")
@@ -216,8 +221,7 @@ class Settings(BaseSettings):
             missing.append("GOOGLE_API_KEY")
         if missing:
             raise ValueError(
-                "Missing mandatory "
-                f"{self.app_env.value} settings: {', '.join(missing)}"
+                f"Missing mandatory {self.app_env.value} settings: {', '.join(missing)}"
             )
         return self
 

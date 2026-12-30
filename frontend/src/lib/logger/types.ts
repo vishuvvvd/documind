@@ -9,6 +9,7 @@ export type LogLevel =
 export type LogContext = {
   requestId?: string;
   traceId?: string;
+  spanId?: string;
   traceFlags?: number;
   route?: string;
 };
