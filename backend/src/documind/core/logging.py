@@ -2,12 +2,12 @@
 
 import logging
 import sys
+from collections.abc import MutableMapping
 from typing import Any
 
 import structlog
 
 from documind.core.config import Environment, Settings
-
 
 SENSITIVE_KEYS = {
     "authorization",
@@ -24,8 +24,8 @@ SENSITIVE_KEYS = {
 def redact_sensitive_data(
     _logger: object,
     _method_name: str,
-    event_dict: dict[str, Any],
-) -> dict[str, Any]:
+    event_dict: MutableMapping[str, Any],
+) -> MutableMapping[str, Any]:
     """Redact known secret and document-content keys before rendering."""
 
     for key in tuple(event_dict):

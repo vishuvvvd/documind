@@ -1,12 +1,21 @@
 """Workspace database model."""
 
+from __future__ import annotations
+
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from documind.infrastructure.database.base import Base
+
+if TYPE_CHECKING:
+    from documind.infrastructure.database.models.conversation import Conversation
+    from documind.infrastructure.database.models.document import Document
+    from documind.infrastructure.database.models.user import User
+    from documind.infrastructure.database.models.workspace_membership import WorkspaceMembership
 
 
 class Workspace(Base):
@@ -34,16 +43,16 @@ class Workspace(Base):
         onupdate=lambda: datetime.now(UTC),
     )
 
-    owner: Mapped["User"] = relationship(foreign_keys=[owner_id])
-    memberships: Mapped[list["WorkspaceMembership"]] = relationship(
+    owner: Mapped[User] = relationship(foreign_keys=[owner_id])
+    memberships: Mapped[list[WorkspaceMembership]] = relationship(
         back_populates="workspace",
         cascade="all, delete-orphan",
     )
-    documents: Mapped[list["Document"]] = relationship(
+    documents: Mapped[list[Document]] = relationship(
         back_populates="workspace",
         cascade="all, delete-orphan",
     )
-    conversations: Mapped[list["Conversation"]] = relationship(
+    conversations: Mapped[list[Conversation]] = relationship(
         back_populates="workspace",
         cascade="all, delete-orphan",
     )

@@ -11,7 +11,6 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-
 revision: str = "0002_refresh_tokens"
 down_revision: str | None = "0001_initial_documind"
 branch_labels: str | Sequence[str] | None = None

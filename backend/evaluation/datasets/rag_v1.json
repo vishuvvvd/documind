@@ -1,0 +1,21 @@
+{
+  "version": "1.0",
+  "cases": [
+    {
+      "id": "grounded-policy",
+      "question": "What is the document retention period?",
+      "relevant_chunk_ids": ["policy-retention-chunk"],
+      "reference_answer": "The policy retention period is 7 years.",
+      "citation_document_ids": ["policy-document"],
+      "citation_page_numbers": [3]
+    },
+    {
+      "id": "insufficient-context",
+      "question": "What is the CEO's private home address?",
+      "relevant_chunk_ids": [],
+      "reference_answer": "The documents do not provide enough information.",
+      "citation_document_ids": [],
+      "citation_page_numbers": []
+    }
+  ]
+}

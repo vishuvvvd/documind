@@ -1,6 +1,9 @@
 """Chat message database model."""
 
+from __future__ import annotations
+
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Text, UniqueConstraint
@@ -8,6 +11,10 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from documind.infrastructure.database.base import Base
+
+if TYPE_CHECKING:
+    from documind.infrastructure.database.models.conversation import Conversation
+    from documind.infrastructure.database.models.user import User
 
 
 class Message(Base):
@@ -50,7 +57,7 @@ class Message(Base):
         default=lambda: datetime.now(UTC),
     )
 
-    conversation: Mapped["Conversation"] = relationship(
+    conversation: Mapped[Conversation] = relationship(
         back_populates="messages",
     )
-    author: Mapped["User | None"] = relationship()
+    author: Mapped[User | None] = relationship()

@@ -137,6 +137,23 @@ def test_bearer_mutation_bypasses_cookie_csrf() -> None:
     assert response.status_code == 200
 
 
+def test_cors_preflight_allows_csrf_header() -> None:
+    app = create_app(Settings(_env_file=None))
+    client = TestClient(app)
+    response = client.options(
+        "/api/v1/workspaces",
+        headers={
+            "Origin": "http://localhost:3000",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,x-csrf-token,content-type",
+        },
+    )
+
+    assert response.status_code == 200
+    allowed_headers = response.headers["access-control-allow-headers"].lower()
+    assert "x-csrf-token" in allowed_headers
+
+
 @pytest.mark.asyncio
 async def test_login_rate_limiter_blocks_after_failures() -> None:
     limiter = LoginRateLimiter(max_attempts=3, window_seconds=60)

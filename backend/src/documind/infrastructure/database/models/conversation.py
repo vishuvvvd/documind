@@ -1,12 +1,20 @@
 """Conversation database model."""
 
+from __future__ import annotations
+
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from documind.infrastructure.database.base import Base
+
+if TYPE_CHECKING:
+    from documind.infrastructure.database.models.message import Message
+    from documind.infrastructure.database.models.user import User
+    from documind.infrastructure.database.models.workspace import Workspace
 
 
 class Conversation(Base):
@@ -41,11 +49,11 @@ class Conversation(Base):
         onupdate=lambda: datetime.now(UTC),
     )
 
-    workspace: Mapped["Workspace"] = relationship(
+    workspace: Mapped[Workspace] = relationship(
         back_populates="conversations",
     )
-    created_by: Mapped["User | None"] = relationship()
-    messages: Mapped[list["Message"]] = relationship(
+    created_by: Mapped[User | None] = relationship()
+    messages: Mapped[list[Message]] = relationship(
         back_populates="conversation",
         cascade="all, delete-orphan",
         order_by="Message.created_at",

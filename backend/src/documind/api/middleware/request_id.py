@@ -4,8 +4,8 @@ from collections.abc import Awaitable, Callable
 from uuid import uuid4
 
 from fastapi import Request, Response
-from structlog.contextvars import bind_contextvars, clear_contextvars
 from starlette.middleware.base import BaseHTTPMiddleware
+from structlog.contextvars import bind_contextvars, clear_contextvars
 
 
 class RequestIDMiddleware(BaseHTTPMiddleware):

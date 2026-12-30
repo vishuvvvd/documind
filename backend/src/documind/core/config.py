@@ -5,7 +5,7 @@ from enum import StrEnum
 from functools import lru_cache
 from os import getenv
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -43,8 +43,13 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     qdrant_url: str = "http://localhost:6333"
     qdrant_collection: str = "documents"
+    qdrant_api_key: SecretStr = SecretStr("")
+    qdrant_timeout_seconds: float = 30.0
+    qdrant_max_retries: int = 3
     local_storage_path: Path = Path("./storage")
     document_upload_max_bytes: int = 25 * 1024 * 1024
+    chunk_size_chars: int = 1000
+    chunk_overlap_chars: int = 200
     cors_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:3000"]
     )
@@ -53,13 +58,40 @@ class Settings(BaseSettings):
     google_api_key: SecretStr = SecretStr("")
     ai_provider: str = "openai"
     ai_model: str = "gpt-4o-mini"
+    embedding_provider: str = "openai"
+    embedding_model: str = "text-embedding-3-small"
+    embedding_dimensions: int = 1536
+    embedding_batch_size: int = 64
+    embedding_timeout_seconds: float = 30.0
+    embedding_max_retries: int = 3
+    llm_provider: str = "openai"
+    llm_model: str = "gpt-4o-mini"
+    llm_timeout_seconds: float = 30.0
+    llm_max_retries: int = 3
+    llm_max_output_tokens: int = 1024
+    rag_context_chars: int = 12000
+    rag_history_chars: int = 4000
+    rag_retrieval_limit: int = 6
+    otel_service_name: str = "documind-backend"
+    otel_exporter_otlp_endpoint: str | None = None
+    langfuse_public_key: SecretStr = SecretStr("")
+    langfuse_secret_key: SecretStr = SecretStr("")
+    langfuse_base_url: str = "https://cloud.langfuse.com"
+    metrics_enabled: bool = True
+    rate_limit_auth: str = "10/minute"
+    rate_limit_general: str = "120/minute"
+    document_processing_mode: Literal["synchronous", "background"] = "synchronous"
+    celery_broker_url: str = "redis://localhost:6379/1"
+    celery_result_backend: str = "redis://localhost:6379/2"
+    ingestion_job_timeout_seconds: int = 900
+    ingestion_job_max_retries: int = 3
     jwt_issuer: str = "documind"
     jwt_audience: str = "documind-api"
     jwt_signing_key: SecretStr = SecretStr("development-only-change-me")
     access_token_minutes: int = 15
     refresh_token_days: int = 30
     auth_cookie_secure: bool = False
-    auth_cookie_samesite: str = "lax"
+    auth_cookie_samesite: Literal["lax", "strict", "none"] = "lax"
     access_cookie_name: str = "documind_access"
     refresh_cookie_name: str = "documind_refresh"
     csrf_cookie_name: str = "documind_csrf"
@@ -101,7 +133,7 @@ class Settings(BaseSettings):
         else:
             env_file = None
 
-        super().__init__(_env_file=env_file, **values)
+        super().__init__(_env_file=env_file, **values)  # type: ignore[arg-type]
 
     @field_validator("api_v1_prefix")
     @classmethod
@@ -119,10 +151,36 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_environment_requirements(self) -> Settings:
+        if self.llm_timeout_seconds <= 0:
+            raise ValueError("LLM_TIMEOUT_SECONDS must be positive")
+        if self.llm_max_retries < 0:
+            raise ValueError("LLM_MAX_RETRIES cannot be negative")
+        if self.rag_context_chars < 1 or self.rag_history_chars < 1:
+            raise ValueError("RAG context and history limits must be positive")
+        if self.qdrant_timeout_seconds <= 0:
+            raise ValueError("QDRANT_TIMEOUT_SECONDS must be positive")
+        if self.qdrant_max_retries < 0:
+            raise ValueError("QDRANT_MAX_RETRIES cannot be negative")
+        if self.embedding_dimensions < 1:
+            raise ValueError("EMBEDDING_DIMENSIONS must be positive")
+        if self.embedding_batch_size < 1:
+            raise ValueError("EMBEDDING_BATCH_SIZE must be positive")
+        if self.embedding_timeout_seconds <= 0:
+            raise ValueError("EMBEDDING_TIMEOUT_SECONDS must be positive")
+        if self.embedding_max_retries < 0:
+            raise ValueError("EMBEDDING_MAX_RETRIES cannot be negative")
+        if self.chunk_size_chars < 1:
+            raise ValueError("CHUNK_SIZE_CHARS must be at least 1")
+        if self.chunk_overlap_chars < 0:
+            raise ValueError("CHUNK_OVERLAP_CHARS cannot be negative")
+        if self.chunk_overlap_chars >= self.chunk_size_chars:
+            raise ValueError("CHUNK_OVERLAP_CHARS must be smaller than CHUNK_SIZE_CHARS")
         if self.app_env not in {Environment.STAGING, Environment.PRODUCTION}:
             return self
 
         missing: list[str] = []
+        if "*" in self.cors_origins:
+            missing.append("CORS_ORIGINS (wildcards forbidden)")
         if (
             not self.database_url
             or "documind_test" in self.database_url
@@ -147,6 +205,15 @@ class Settings(BaseSettings):
             and not self.google_api_key.get_secret_value()
         ):
             missing.append("OPENAI_API_KEY or GOOGLE_API_KEY")
+        if (
+            self.embedding_provider.lower() == "openai"
+            and not self.openai_api_key.get_secret_value()
+        ):
+            missing.append("OPENAI_API_KEY")
+        if self.llm_provider.lower() == "openai" and not self.openai_api_key.get_secret_value():
+            missing.append("OPENAI_API_KEY")
+        if self.llm_provider.lower() == "gemini" and not self.google_api_key.get_secret_value():
+            missing.append("GOOGLE_API_KEY")
         if missing:
             raise ValueError(
                 "Missing mandatory "
@@ -161,6 +228,10 @@ class TestSettings(Settings):
     app_env: Environment = Environment.TESTING
     debug: bool = True
     database_url: str = "postgresql+asyncpg://documind:test@localhost:5432/documind_test"
+
+    def __init__(self, **values: object) -> None:
+        values.pop("_env_file", None)
+        super().__init__(_env_file=None, **values)
 
 
 @lru_cache(maxsize=1)

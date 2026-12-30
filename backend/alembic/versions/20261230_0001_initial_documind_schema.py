@@ -7,10 +7,9 @@ Create Date: 2026-12-30
 
 from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects import postgresql
-
 
 revision: str = "0001_initial_documind"
 down_revision: str | None = None
@@ -157,7 +156,11 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["author_id"], ["users.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["conversation_id"], ["conversations.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("conversation_id", "sequence", name="uq_messages_conversation_sequence"),
+        sa.UniqueConstraint(
+            "conversation_id",
+            "sequence",
+            name="uq_messages_conversation_sequence",
+        ),
     )
     op.create_index(
         "ix_messages_conversation_created",

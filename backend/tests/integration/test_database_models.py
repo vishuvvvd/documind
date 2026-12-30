@@ -1,7 +1,7 @@
 """Tests for database model metadata and migration constraints."""
 
-from documind.infrastructure.database.base import Base
 from documind.infrastructure.database import models as _models  # noqa: F401
+from documind.infrastructure.database.base import Base
 
 
 def test_database_model_table_names() -> None:

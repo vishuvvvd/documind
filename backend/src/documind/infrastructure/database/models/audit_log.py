@@ -1,6 +1,9 @@
 """Security and audit event database model."""
 
+from __future__ import annotations
+
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from sqlalchemy import DateTime, ForeignKey, Index, String
@@ -8,6 +11,10 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from documind.infrastructure.database.base import Base
+
+if TYPE_CHECKING:
+    from documind.infrastructure.database.models.user import User
+    from documind.infrastructure.database.models.workspace import Workspace
 
 
 class AuditLog(Base):
@@ -42,5 +49,5 @@ class AuditLog(Base):
         default=lambda: datetime.now(UTC),
     )
 
-    workspace: Mapped["Workspace | None"] = relationship()
-    actor: Mapped["User | None"] = relationship()
+    workspace: Mapped[Workspace | None] = relationship()
+    actor: Mapped[User | None] = relationship()

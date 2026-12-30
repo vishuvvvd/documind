@@ -7,9 +7,8 @@ from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from documind.core.config import get_settings
-from documind.infrastructure.database.base import Base
 from documind.infrastructure.database import models as _models  # noqa: F401
-
+from documind.infrastructure.database.base import Base
 
 config = context.config
 settings = get_settings()

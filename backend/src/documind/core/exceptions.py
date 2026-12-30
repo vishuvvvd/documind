@@ -29,7 +29,11 @@ class NotFoundError(DocuMindError):
 
 
 class UnauthorizedError(DocuMindError):
-    def __init__(self, message: str = "Authentication required", code: str = "unauthorized") -> None:
+    def __init__(
+        self,
+        message: str = "Authentication required",
+        code: str = "unauthorized",
+    ) -> None:
         super().__init__(message, code=code)
         self.status_code = 401
 

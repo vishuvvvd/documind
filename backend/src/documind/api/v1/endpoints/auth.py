@@ -3,11 +3,13 @@
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from secrets import token_urlsafe
+from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from documind.api.dependencies.auth import get_current_user
@@ -47,7 +49,7 @@ def _set_auth_cookies(
     refresh_token: str,
 ) -> None:
     secure = bool(settings.auth_cookie_secure)
-    samesite = str(settings.auth_cookie_samesite)
+    samesite: Literal["lax", "strict", "none"] = settings.auth_cookie_samesite
     response.set_cookie(
         settings.access_cookie_name,
         access_token,
@@ -103,7 +105,10 @@ async def register(
         is_active=True,
     )
     session.add(user)
-    await session.flush()
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        raise ConflictError("An account with this email already exists") from exc
     return AuthResponse(user_id=user.id, email=user.email)
 
 
@@ -163,7 +168,9 @@ async def refresh(
     token_hash = sha256(opaque.encode("ascii")).hexdigest()
     refresh = (
         await session.execute(
-            select(RefreshToken).where(RefreshToken.token_hash == token_hash)
+            select(RefreshToken)
+            .where(RefreshToken.token_hash == token_hash)
+            .with_for_update()
         )
     ).scalar_one_or_none()
     if refresh is None:
@@ -211,7 +218,9 @@ async def logout(
         token_hash = sha256(opaque.encode("ascii")).hexdigest()
         refresh = (
             await session.execute(
-                select(RefreshToken).where(RefreshToken.token_hash == token_hash)
+                select(RefreshToken)
+                .where(RefreshToken.token_hash == token_hash)
+                .with_for_update()
             )
         ).scalar_one_or_none()
         if refresh is not None:
