@@ -40,7 +40,12 @@ docker compose --env-file /dev/null -p documind \
 The observability Compose file is an override for the application Compose file;
 use both files and the same project name. The override enables browser and
 server telemetry at build/runtime and points the backend at the local
-collector.
+collector. **Current source caveat:** `parseClientEnvironment()` in
+`frontend/src/lib/env/schema.ts` currently omits the public OTEL values when it
+calls `safeParse()`. As a result, browser `OTEL_ENABLED` resolves to `false`
+and browser instrumentation does not initialize even when this Compose
+override sets the public flag. Server-side frontend and backend telemetry use
+separate configuration paths and can still be verified independently.
 
 Open:
 
@@ -102,10 +107,13 @@ Desktop's built-in container resource view instead.
    lines with a Tempo trace. Trace IDs are structured metadata, not indexed
    labels.
 
-The browser records CLS, FCP, INP, LCP, and TTFB, API request duration/outcome,
-and counts of uncaught JavaScript errors and unhandled promise rejections.
-Error messages, request/response bodies, prompts, cookies, and tokens are not
-added to browser telemetry.
+When browser instrumentation is initialized, it records CLS, FCP, INP, LCP,
+and TTFB, API request duration/outcome, and counts of uncaught JavaScript
+errors and unhandled promise rejections. In the current source the public
+enable flag is discarded by the client environment parser, so browser
+instrumentation remains disabled until that is corrected. Error messages,
+request/response bodies, prompts, cookies, and tokens are not added to browser
+telemetry.
 
 ## Stop and clean up
 

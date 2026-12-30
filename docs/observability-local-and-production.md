@@ -56,15 +56,20 @@ labels.
 
 FastAPI's Prometheus endpoint reports request count, duration, and active
 requests using the matched route template (not the raw URL). Existing ingestion
-and RAG metrics remain available. OpenTelemetry metrics are exported
-periodically from the browser, Next.js server, backend, and worker to the
-collector. Browser metrics include API outcomes/durations, core Web Vitals,
-and uncaught JavaScript error counts.
+and RAG metrics remain available. OpenTelemetry metrics are intended to be exported periodically from the
+browser, Next.js server, backend, and worker to the collector. **Current source
+caveat:** the browser environment parser currently drops the public telemetry
+enable/sample-rate values, so browser initialization is disabled even when a
+flag is supplied. Next.js server, backend, and worker telemetry use separate
+server-side configuration. Browser metrics, when that parser behavior is
+corrected, include API outcomes/durations, core Web Vitals, and uncaught
+JavaScript error counts.
 
 Sampling and exporter settings are validated by application configuration.
-The OTLP endpoint is server-only. Only the browser enable flag and sampling
-rate use `NEXT_PUBLIC_` variables; those values are intentionally non-secret.
-Changing either public value requires rebuilding the frontend image.
+The OTLP endpoint is server-only. Only the intended browser enable flag and sampling rate use `NEXT_PUBLIC_`
+variables; those values are intentionally non-secret. Changing public build
+values requires rebuilding the frontend image. The current client parser
+caveat above means those values do not presently enable browser instrumentation.
 
 ## Production deployment guidance
 
