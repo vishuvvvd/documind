@@ -516,7 +516,7 @@ class RAGPipeline:
                 )
             )
         ).scalar_one()
-        return int(maximum or -1) + 1
+        return int(maximum) + 1 if maximum is not None else 0
 
     async def _build_history(
         self,

@@ -186,6 +186,10 @@ Verify the Qdrant health endpoint:
 curl http://localhost:6333/healthz
 ```
 
+The backend creates the configured collection when document ingestion or chat
+first needs it. Recreating an empty collection does not restore vectors lost
+with Qdrant data; affected documents must be ingested again.
+
 To stop and restart Qdrant later:
 
 ```bash

@@ -139,6 +139,8 @@ class QdrantVectorStore:
         if limit < 1:
             raise ValueError("Search limit must be positive")
 
+        await self.ensure_collection(self._dimensions)
+
         must_conditions: list[object] = [
                 models.FieldCondition(
                     key="workspace_id",

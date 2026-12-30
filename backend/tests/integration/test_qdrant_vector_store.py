@@ -10,6 +10,27 @@ from documind.infrastructure.vector_store.qdrant import QdrantVectorStore
 
 
 @pytest.mark.asyncio
+async def test_search_creates_missing_collection() -> None:
+    client = AsyncQdrantClient(location=":memory:")
+    store = QdrantVectorStore(
+        url="http://localhost:6333",
+        collection_name="test-missing-collection",
+        dimensions=3,
+        max_retries=0,
+        client=client,
+    )
+
+    results = await store.search(
+        workspace_id=uuid4(),
+        vector=(1.0, 0.0, 0.0),
+    )
+
+    assert results == ()
+    assert await client.collection_exists("test-missing-collection")
+    await store.close()
+
+
+@pytest.mark.asyncio
 async def test_qdrant_upsert_search_and_workspace_filter() -> None:
     client = AsyncQdrantClient(location=":memory:")
     workspace_a = uuid4()
